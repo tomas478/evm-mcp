@@ -13,6 +13,8 @@ type ChainlistEntry = {
   chainSlug?: string;
   shortName?: string;
   isTestnet?: boolean;
+  status?: string;
+  nativeCurrency?: { decimals?: number };
   rpc?: ChainlistRpc[];
 };
 
@@ -61,14 +63,12 @@ function addAlias(
   else groups.set(key, [entry]);
 }
 
-function loadChainIndex(): ChainIndex {
-  if (cached) return cached;
-  const data = JSON.parse(readFileSync(chainlistPath(), "utf8")) as ChainlistEntry[];
+export function indexChains(entries: ChainlistEntry[]): ChainIndex {
   const byId = new Map<number, ChainlistEntry>();
   const groups = new Map<string, ChainlistEntry[]>();
-  for (const entry of data) {
+  for (const entry of entries) {
     if (typeof entry.chainId !== "number" || !Number.isSafeInteger(entry.chainId)) continue;
-    if (entry.isTestnet === true) continue;
+    if (entry.isTestnet === true || entry.status === "incubating") continue;
     byId.set(entry.chainId, entry);
     addAlias(groups, entry.chainSlug, entry);
     addAlias(groups, entry.shortName, entry);
@@ -79,8 +79,26 @@ function loadChainIndex(): ChainIndex {
     const chosen = preferChain(entries);
     if (chosen && typeof chosen.chainId === "number") byAlias.set(alias, chosen.chainId);
   }
-  cached = { byId, byAlias };
+  return { byId, byAlias };
+}
+
+function loadChainIndex(): ChainIndex {
+  if (cached) return cached;
+  const data = JSON.parse(readFileSync(chainlistPath(), "utf8")) as ChainlistEntry[];
+  cached = indexChains(data);
   return cached;
+}
+
+export function nativeCurrencyDecimals(chainId: number): number {
+  try {
+    const decimals = loadChainIndex().byId.get(chainId)?.nativeCurrency?.decimals;
+    if (typeof decimals === "number" && Number.isInteger(decimals) && decimals >= 0 && decimals <= 36) {
+      return decimals;
+    }
+  } catch {
+    return 18;
+  }
+  return 18;
 }
 
 /** Chain id for a chainlist slug, short name, or chain name. Ambiguous aliases return undefined. */
