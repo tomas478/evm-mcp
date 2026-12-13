@@ -1,0 +1,18 @@
+[Unit]
+Description=EVM read MCP (Streamable HTTP)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/evm
+EnvironmentFile=-/root/evm/.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3003
+Environment=ALLOWED_HOSTS=api.cowboy.center,127.0.0.1,localhost
+ExecStart=/usr/bin/node --import tsx /root/evm/evm-mcp-http.ts
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

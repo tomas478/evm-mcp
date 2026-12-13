@@ -1,0 +1,19 @@
+{
+  "name": "evm-read-mcp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "ethers": "^6.15.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.2"
+  },
+  "scripts": {
+    "dev": "node --env-file=.env --import tsx evm-read-mcp.ts",
+    "mcp:http": "node --env-file=.env --import tsx evm-mcp-http.ts",
+    "start:mcp:http": "HOST=0.0.0.0 PORT=3003 node --env-file=.env --import tsx evm-mcp-http.ts"
+  }
+}
