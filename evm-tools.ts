@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  FetchRequest,
   Interface,
   JsonRpcProvider,
   formatUnits,
@@ -7,6 +8,8 @@ import {
   isAddress,
 } from "ethers";
 import { z } from "zod";
+
+import { chainlistRpcUrls, lookupChainId } from "./chainlist.js";
 
 import {
   CallToolRequestSchema,
@@ -49,101 +52,33 @@ const ERC4626_VAULT_ABI = [
   "function symbol() view returns (string)",
 ];
 
-const MULTICALL3_BY_CHAIN: Record<string, string> = {
-  bsc: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  ethereum: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  base: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  arbitrum: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  optimism: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  unichain: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  uni: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  gnosis: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  ink: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  polygon: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  bera: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  berachain: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  sei: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  avalanche: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  robinhood: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  hyperevm: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  hyperliquid: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  hyper: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  monad: "0xcA11bde05977b3631167028862bE2a173976CA11",
-  arc: "0xcA11bde05977b3631167028862bE2a173976CA11",
-};
+const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11";
 
-const CHAIN_ENV_MAP: Record<string, string> = {
-  bsc: "BSC_RPC_URL",
-  ethereum: "ETHEREUM_RPC_URL",
-  base: "BASE_RPC_URL",
-  arbitrum: "ARBITRUM_RPC_URL",
-  optimism: "OPTIMISM_RPC_URL",
-  unichain: "UNICHAIN_RPC_URL",
-  uni: "UNICHAIN_RPC_URL",
-  gnosis: "GNOSIS_RPC_URL",
-  ink: "INK_RPC_URL",
-  polygon: "POLYGON_RPC_URL",
-  bera: "BERA_RPC_URL",
-  berachain: "BERA_RPC_URL",
-  sei: "SEI_RPC_URL",
-  avalanche: "AVALANCHE_RPC_URL",
-  robinhood: "ROBINHOOD_RPC_URL",
-  hyperevm: "HYPEREVM_RPC_URL",
-  hyperliquid: "HYPEREVM_RPC_URL",
-  hyper: "HYPEREVM_RPC_URL",
-  monad: "MONAD_RPC_URL",
-  arc: "ARC_RPC_URL",
-};
-
-const CHAIN_SLUGS =
-  "bsc, ethereum, base, arbitrum, optimism, unichain, uni, gnosis, ink, polygon, bera, berachain, sei, avalanche, robinhood, hyperevm, hyperliquid, hyper, monad, arc";
-
-/** Chains added to evm-mcp-http and contract-mcp-http, with the names clients send. */
+/** What this server accepts. Shown in the MCP handshake and on every chain argument. */
 export const ADDED_CHAIN_SUPPORT =
-  "Supports 9 added chains: " +
-  "Unichain (slug unichain or uni, chain id 130, Uniswap Ethereum L2); " +
-  "Berachain (slug bera or berachain, chain id 80094); " +
-  "Optimism (slug optimism, chain id 10, OP Mainnet); " +
-  "Gnosis (slug gnosis, chain id 100, Gnosis Chain); " +
-  "Ink (slug ink, chain id 57073, Kraken Ethereum L2; verified source is read from Blockscout); " +
-  "HyperEVM (slug hyperevm, hyperliquid, or hyper, chain id 999); " +
-  "Robinhood Chain (slug robinhood, chain id 4663); " +
-  "Monad (slug monad, chain id 143); " +
-  "Arc (slug arc, chain id 5042, Circle L1).";
+  "Supports every live mainnet in data/rpcs.json: Chainlist entries that are not testnets, are not marked incubating, and publish a free https RPC. " +
+  "Pass a chain id, chain slug, short name, or chain name. " +
+  "Built-in aliases are bsc (56), uni (130), bera (80094), and hyper (999). " +
+  "Set RPC_<chainId> to override the public RPCs.";
 
-const CHAIN_PARAM_DESCRIPTION = `Chain slug. ${ADDED_CHAIN_SUPPORT} Also supported: ${CHAIN_SLUGS}.`;
+const CHAIN_PARAM_DESCRIPTION =
+  `Chain slug, short name, chain name, or numeric chain id. ${ADDED_CHAIN_SUPPORT}`;
 
 const BLOCKSCOUT_API_BY_CHAIN_ID: Record<number, string> = {
   57073: "https://explorer.inkonchain.com/api",
 };
 
+/** Aliases the chainlist snapshot does not already resolve. */
 const CHAIN_ID_MAP: Record<string, number> = {
   bsc: 56,
-  ethereum: 1,
-  base: 8453,
-  arbitrum: 42161,
-  optimism: 10,
-  unichain: 130,
   uni: 130,
-  gnosis: 100,
-  ink: 57073,
-  polygon: 137,
   bera: 80094,
-  berachain: 80094,
-  sei: 1329,
-  avalanche: 43114,
-  robinhood: 4663,
-  hyperevm: 999,
-  hyperliquid: 999,
   hyper: 999,
-  monad: 143,
-  arc: 5042,
 };
 
-const DEFAULT_LATEST_BLOCK_MAX_DRIFT = 3;
 const DEFAULT_MAX_FUTURE_BLOCK_TIME_SECONDS = 30;
-
-const providerCache = new Map<string, JsonRpcProvider>();
+export const DEFAULT_RPC_FAILOVER_BUDGET_MS = 20_000;
+export const MAX_LOG_BLOCK_SPAN = 2_000;
 
 const EIP1967_IMPLEMENTATION_SLOT =
   "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc";
@@ -333,27 +268,16 @@ function getEtherscanApiKey(): string {
 }
 
 function etherscanChainId(chain: string): number {
-  const id = CHAIN_ID_MAP[chain.toLowerCase()];
-  if (!id) {
-    throw new ToolError(`Unsupported chain for Etherscan: ${chain}`);
-  }
-  return id;
-}
-
-function chainSlugForId(chainId: number): string | undefined {
-  return Object.entries(CHAIN_ID_MAP).find(([, id]) => id === chainId)?.[0];
+  return resolveEvmChain(chain).chainId;
 }
 
 async function proxyViaRpc(chainId: number, params: Record<string, string>): Promise<unknown> {
-  const chain = chainSlugForId(chainId);
-  if (!chain) {
-    throw new ToolError(`No RPC configured for chain id ${chainId}`);
-  }
   if (params.action !== "eth_getCode" || !params.address) {
     throw new ToolError(`Unsupported explorer proxy action: ${params.action ?? "(missing)"}`);
   }
-  const provider = getProvider(chain);
-  return provider.send("eth_getCode", [params.address, params.tag ?? "latest"]);
+  return withChainRpcRetry(String(chainId), (provider) =>
+    provider.send("eth_getCode", [params.address, params.tag ?? "latest"]),
+  );
 }
 
 async function etherscanGet(params: Record<string, string>): Promise<unknown> {
@@ -475,6 +399,119 @@ function parseEip7702Delegation(code: string): string | null {
   return getAddress(delegated);
 }
 
+export function classifyEip7702Code(code: string): {
+  isWallet: boolean;
+  isEip7702: boolean;
+  eip7702Address: string | null;
+} {
+  const eip7702Address = parseEip7702Delegation(code);
+  const isEip7702 = eip7702Address !== null;
+  return { isWallet: isEip7702, isEip7702, eip7702Address };
+}
+
+export function withinFailoverBudget(startedAt: number, now: number, budgetMs: number): boolean {
+  return now - startedAt < budgetMs;
+}
+
+function rpcFailoverBudgetMs(): number {
+  const raw = process.env.EVM_RPC_FAILOVER_BUDGET_MS;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_RPC_FAILOVER_BUDGET_MS;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new McpError(
+      ErrorCode.InvalidParams,
+      `EVM_RPC_FAILOVER_BUDGET_MS must be a positive integer, got: ${raw}`,
+    );
+  }
+  return parsed;
+}
+
+export function authorizeMcpRequest(
+  authorization: string | undefined,
+  configuredToken: string | undefined,
+): boolean {
+  const token = configuredToken?.trim();
+  if (!token) return true;
+  return authorization === `Bearer ${token}`;
+}
+
+function parseLogBlock(value: string | number | undefined): number | null {
+  if (value === undefined) return null;
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+  if (/^\d+$/.test(value)) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  if (/^0x[0-9a-f]+$/i.test(value)) {
+    const n = Number(BigInt(value));
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
+export function assertBoundedLogQuery(input: {
+  fromBlock?: string | number;
+  toBlock?: string | number;
+  blockTag?: string | number;
+  blockNumber?: number;
+}): void {
+  const single =
+    (input.blockTag !== undefined || input.blockNumber !== undefined) &&
+    input.fromBlock === undefined &&
+    input.toBlock === undefined;
+  if (single) return;
+  const from = parseLogBlock(input.fromBlock);
+  const to = parseLogBlock(input.toBlock);
+  if (from === null || to === null) {
+    throw new ToolError(
+      `evm_logs requires fromBlock and toBlock, or a single blockTag/blockNumber. Numeric span must be at most ${MAX_LOG_BLOCK_SPAN} blocks.`,
+    );
+  }
+  if (from > to) {
+    throw new ToolError(`fromBlock ${from} is after toBlock ${to}`);
+  }
+  if (to - from > MAX_LOG_BLOCK_SPAN) {
+    throw new ToolError(`log span ${to - from} exceeds ${MAX_LOG_BLOCK_SPAN} blocks`);
+  }
+}
+
+export function formatVaultAmounts(input: {
+  totalAssets: bigint | null;
+  assetDecimals: number | null;
+  totalSupply: bigint | null;
+  shareDecimals: number | null;
+}): { totalAssetsFormatted: string | null; totalSupplyFormatted: string | null } {
+  return {
+    totalAssetsFormatted:
+      input.totalAssets === null ? null : safeFormatUnits(input.totalAssets, input.assetDecimals),
+    totalSupplyFormatted:
+      input.totalSupply === null ? null : safeFormatUnits(input.totalSupply, input.shareDecimals),
+  };
+}
+
+export function settleMulticallReturn(
+  success: boolean,
+  returnData: string,
+  decode: () => unknown,
+): { success: boolean; result: unknown; error: string | null; rawReturnData?: string } {
+  if (!success) {
+    return { success: false, result: null, error: "call failed" };
+  }
+  try {
+    return { success: true, result: decode(), error: null };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      success: false,
+      result: null,
+      error: `decode failed: ${message}`,
+      rawReturnData: returnData,
+    };
+  }
+}
+
 function mapEventLogs(rows: unknown[]): Record<string, unknown>[] {
   return rows.map((row) => {
     const src = (row ?? {}) as Record<string, unknown>;
@@ -491,96 +528,7 @@ function mapEventLogs(rows: unknown[]): Record<string, unknown>[] {
   });
 }
 
-const DEFAULT_ALCHEMY_API_KEYS = [
-  "J9dnCf8sthZ2BBInBgEY_",
-  "XXAx_GF80Jlmr81xwsq3T",
-];
-
-const alchemyKeyIndexByEnv = new Map<string, number>();
-
-function getAlchemyApiKeys(): string[] {
-  const fromEnv = process.env.ALCHEMY_API_KEYS?.split(",")
-    .map((k) => k.trim())
-    .filter(Boolean);
-  return fromEnv && fromEnv.length > 0 ? fromEnv : DEFAULT_ALCHEMY_API_KEYS;
-}
-
-function isAlchemyRpcUrl(url: string): boolean {
-  return /\.alchemy\.com\b/i.test(url);
-}
-
-function applyAlchemyKeyToUrl(url: string, keyIndex: number): string {
-  const keys = getAlchemyApiKeys();
-  const key = keys[keyIndex % keys.length];
-  return url.replace(/\/v2\/[^/?#]+$/, `/v2/${key}`);
-}
-
-function getRpcUrl(chain: string): string {
-  const normalized = chain.toLowerCase();
-  const envName = CHAIN_ENV_MAP[normalized];
-  if (!envName) {
-    throw new ToolError(`Unsupported chain: ${chain}`);
-  }
-  const url = process.env[envName];
-  if (!url) {
-    throw new ToolError(`Missing RPC env var ${envName} for chain ${chain}`);
-  }
-  if (isAlchemyRpcUrl(url)) {
-    return applyAlchemyKeyToUrl(url, alchemyKeyIndexByEnv.get(envName) ?? 0);
-  }
-  return url;
-}
-
-function rotateAlchemyApiKey(chain: string): boolean {
-  const normalized = chain.toLowerCase();
-  const envName = CHAIN_ENV_MAP[normalized];
-  if (!envName) return false;
-  const url = process.env[envName];
-  if (!url || !isAlchemyRpcUrl(url)) return false;
-  const keys = getAlchemyApiKeys();
-  if (keys.length <= 1) return false;
-  const current = alchemyKeyIndexByEnv.get(envName) ?? 0;
-  alchemyKeyIndexByEnv.set(envName, (current + 1) % keys.length);
-  return true;
-}
-
-function clearProviderCacheForChain(chain: string): void {
-  const normalized = chain.toLowerCase();
-  const prefix = `${normalized}:`;
-  for (const key of [...providerCache.keys()]) {
-    if (key.startsWith(prefix)) {
-      providerCache.delete(key);
-    }
-  }
-}
-
-function isRetryableRpcError(err: unknown): boolean {
-  if (err && typeof err === "object") {
-    const e = err as { code?: string | number };
-    if (e.code === "CALL_EXCEPTION" || e.code === "INVALID_ARGUMENT" || e.code === "BAD_DATA") {
-      return false;
-    }
-    if (
-      e.code === 429 ||
-      e.code === "SERVER_ERROR" ||
-      e.code === "TIMEOUT" ||
-      e.code === "NETWORK_ERROR"
-    ) {
-      return true;
-    }
-  }
-  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  return /timeout|rate limit|too many requests|429|503|502|504|econnreset|etimedout|enotfound|socket hang up|overloaded|temporarily unavailable|capacity|missing response|bad gateway|service unavailable|block not found|header not found|unable to perform request/.test(
-    msg,
-  );
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-const ALCHEMY_RPC_MAX_ATTEMPTS = 3;
-const RPC_RETRY_BASE_DELAY_MS = 250;
+const RPC_REQUEST_TIMEOUT_MS = 8_000;
 
 function isNonContractRpcError(err: unknown): boolean {
   if (err && typeof err === "object") {
@@ -592,58 +540,63 @@ function isNonContractRpcError(err: unknown): boolean {
   return true;
 }
 
-function shouldRetryAlchemyRpc(err: unknown): boolean {
-  return isNonContractRpcError(err);
+function providerForUrl(url: string, chainId: number): JsonRpcProvider {
+  const request = new FetchRequest(url);
+  request.timeout = RPC_REQUEST_TIMEOUT_MS;
+  return new JsonRpcProvider(request, chainId, { staticNetwork: true });
+}
+
+async function assertUrlChain(url: string, expected: number): Promise<void> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+    signal: AbortSignal.timeout(RPC_REQUEST_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
+  const body = (await res.json()) as { result?: string; error?: { message?: string } };
+  if (body.error) throw new Error(body.error.message || "RPC error");
+  if (typeof body.result !== "string" && typeof body.result !== "number") {
+    throw new Error("RPC eth_chainId returned no result");
+  }
+  const actual = typeof body.result === "number" ? body.result : Number(BigInt(body.result));
+  if (actual !== expected) {
+    throw new Error(`Wrong chainId: expected ${expected}, got ${actual}`);
+  }
 }
 
 async function withChainRpcRetry<T>(
   chain: string,
   fn: (provider: JsonRpcProvider) => Promise<T>,
 ): Promise<T> {
-  const envName = CHAIN_ENV_MAP[chain.toLowerCase()];
-  const baseUrl = envName ? process.env[envName] : undefined;
-  const isAlchemy = baseUrl ? isAlchemyRpcUrl(baseUrl) : false;
-  const keyCount = isAlchemy ? getAlchemyApiKeys().length : 1;
-  const maxAttempts = isAlchemy ? keyCount * ALCHEMY_RPC_MAX_ATTEMPTS : 1;
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  const { chainId, urls } = resolveEvmChain(chain);
+  const errors: string[] = [];
+  const started = Date.now();
+  const budget = rpcFailoverBudgetMs();
+  for (const url of urls) {
+    if (!withinFailoverBudget(started, Date.now(), budget)) {
+      errors.push(`failover budget ${budget}ms exceeded`);
+      break;
+    }
     try {
-      return await fn(getProvider(chain));
+      await assertUrlChain(url, chainId);
+      return await fn(providerForUrl(url, chainId));
     } catch (err) {
-      lastError = err;
-      const canRetry = attempt < maxAttempts && shouldRetryAlchemyRpc(err);
-      if (!canRetry) {
-        throw err;
-      }
-      if (isAlchemy && rotateAlchemyApiKey(chain)) {
-        clearProviderCacheForChain(chain);
-      }
-      await sleep(RPC_RETRY_BASE_DELAY_MS * attempt);
+      if (!isNonContractRpcError(err)) throw err;
+      errors.push(err instanceof Error ? err.message : String(err));
     }
   }
-  throw lastError;
+  throw new McpError(
+    ErrorCode.InternalError,
+    `RPC failed for ${chain} after ${errors.length} attempts: ${errors.join(" | ")}`,
+  );
 }
 
 
 function getProvider(chain: string): JsonRpcProvider {
-  return new JsonRpcProvider(getProviderUrls(chain)[0]);
+  const { chainId, urls } = resolveEvmChain(chain);
+  return providerForUrl(urls[0], chainId);
 }
-
-
-// function getProvider(chain: string): JsonRpcProvider {
-//   const normalized = chain.toLowerCase();
-//   const url = getRpcUrl(chain);
-//   const chainId = CHAIN_ID_MAP[normalized];
-//   const cacheKey = `${normalized}:${url}`;
-//   const cachedProvider = providerCache.get(cacheKey);
-//   if (cachedProvider) {
-//     return cachedProvider;
-//   }
-
-//   const provider = new JsonRpcProvider(url, chainId, { staticNetwork: true });
-//   providerCache.set(cacheKey, provider);
-//   return provider;
-// }
 
 function normalizeValue(value: unknown): unknown {
   if (typeof value === "bigint") return value.toString();
@@ -720,25 +673,7 @@ export type ResolvedLatestBlock = {
 
 
 function expectedChainId(chain: string): number {
-  const normalized = chain.toLowerCase();
-  const expected = CHAIN_ID_MAP[normalized];
-  if (expected === undefined) {
-    throw new McpError(ErrorCode.InvalidParams, `Unsupported chain: ${chain}`);
-  }
-  return expected;
-}
-
-function latestBlockMaxDrift(): number {
-  const raw = process.env.EVM_LATEST_BLOCK_MAX_DRIFT;
-  if (raw === undefined || raw.trim() === "") return DEFAULT_LATEST_BLOCK_MAX_DRIFT;
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 0) {
-    throw new McpError(
-      ErrorCode.InvalidParams,
-      `EVM_LATEST_BLOCK_MAX_DRIFT must be a nonnegative integer, got: ${raw}`,
-    );
-  }
-  return parsed;
+  return resolveEvmChain(chain).chainId;
 }
 
 function maxFutureBlockTimeSeconds(): number {
@@ -805,85 +740,69 @@ async function getValidatedLatestBlockFromProvider(
 }
 
 
-function getProviderUrls(chain: string): string[] {
-  const normalized = chain.toLowerCase();
-  const envName = CHAIN_ENV_MAP[normalized];
-  if (!envName) {
-    throw new McpError(ErrorCode.InvalidParams, `Unsupported chain: ${chain}`);
-  }
-  const raw = process.env[envName];
-  if (!raw) {
-    throw new McpError(
-      ErrorCode.InternalError,
-      `Missing RPC env var ${envName} for chain ${chain}`,
-    );
-  }
-  const urls = raw
+function readRpcList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
     .split(",")
     .map((url) => url.trim())
     .filter(Boolean);
+}
+
+/**
+ * Resolve a slug, chainlist alias, numeric chain id, or built-in alias.
+ * RPC priority: RPC_<chainId>, then every free chainlist https URL.
+ * Reads try each URL in order and move to the next when that URL fails.
+ */
+export function resolveEvmChain(chain: string): { key: string; chainId: number; urls: string[] } {
+  const normalized = chain.trim().toLowerCase();
+  if (!normalized) {
+    throw new McpError(ErrorCode.InvalidParams, "chain is required");
+  }
+
+  let chainId = CHAIN_ID_MAP[normalized];
+  if (chainId === undefined && /^\d+$/.test(normalized)) {
+    const parsed = Number(normalized);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      throw new McpError(ErrorCode.InvalidParams, `Unsupported chain: ${chain}`);
+    }
+    chainId = parsed;
+  }
+  if (chainId === undefined) {
+    chainId = lookupChainId(normalized);
+  }
+  if (chainId === undefined) {
+    throw new McpError(ErrorCode.InvalidParams, `Unsupported chain: ${chain}`);
+  }
+
+  let urls = readRpcList(process.env[`RPC_${chainId}`]);
+  if (urls.length === 0) urls = chainlistRpcUrls(chainId);
   if (urls.length === 0) {
     throw new McpError(
       ErrorCode.InternalError,
-      `RPC env var ${envName} for chain ${chain} does not contain a usable URL`,
+      `No RPC URL for chain ${chain} (${chainId}). Set RPC_${chainId}.`,
     );
   }
-  return urls;
+  return { key: String(chainId), chainId, urls };
 }
 
-function getProviders(chain: string): JsonRpcProvider[] {
-  return getProviderUrls(chain).map((url) => new JsonRpcProvider(url));
-}
-
-async function getQuorumLatestBlock(chain: string): Promise<ResolvedLatestBlock> {
-  const providers = getProviders(chain);
-  const settled = await Promise.allSettled(
-    providers.map((provider) => getValidatedLatestBlockFromProvider(provider, chain)),
-  );
-
-  const successes = settled
-    .filter((r): r is PromiseFulfilledResult<ResolvedLatestBlock> => r.status === "fulfilled")
-    .map((r) => r.value)
-    .sort((a, b) => a.blockNumber - b.blockNumber);
-
-  if (successes.length === 0) {
-    const errors = settled
-      .filter((r): r is PromiseRejectedResult => r.status === "rejected")
-      .map((r) => r.reason?.message ?? String(r.reason));
-    throw new McpError(
-      ErrorCode.InternalError,
-      `Unable to resolve latest block from any ${chain} RPC: ${errors.join(" | ")}`,
-    );
-  }
-
-  const median = successes[Math.floor(successes.length / 2)];
-  const maxDrift = Math.max(...successes.map((s) => Math.abs(s.blockNumber - median.blockNumber)));
-  const allowedDrift = latestBlockMaxDrift();
-  if (maxDrift > allowedDrift) {
-    throw new McpError(
-      ErrorCode.InternalError,
-      `RPC latest-block disagreement for ${chain} exceeds ${allowedDrift}: ${successes
-        .map((s) => `${s.blockNumber}${s.blockHash ? `:${s.blockHash}` : ""}`)
-        .join(", ")}`,
-    );
-  }
-
-  return median;
+function getProviderUrls(chain: string): string[] {
+  return resolveEvmChain(chain).urls;
 }
 
 /**
  * Resolve the latest validated block for a supported EVM chain.
  *
- * All configured RPC URLs for the chain are queried, their chain IDs and
- * returned block data are validated, and the median head is returned when
- * providers agree within EVM_LATEST_BLOCK_MAX_DRIFT.
+ * Public https URLs are tried in tracking order. The first endpoint that
+ * returns the expected chain id and a fetchable head is used.
  */
 export async function getLatestBlock(chain: string): Promise<ResolvedLatestBlock> {
   const normalized = chain.trim().toLowerCase();
   if (!normalized) {
     throw new McpError(ErrorCode.InvalidParams, "chain is required");
   }
-  return getQuorumLatestBlock(normalized);
+  return withChainRpcRetry(normalized, (provider) =>
+    getValidatedLatestBlockFromProvider(provider, normalized),
+  );
 }
 
 async function prepareReadBlock(
@@ -902,9 +821,7 @@ async function prepareReadBlock(
     return { blockTag: latest.blockNumber, requestedBlockTag: requested, blockNumber: latest.blockNumber };
   }
 
-  await assertProviderChain(provider, chain);
-
-  const block = await withChainRpcRetry(chain, (provider) => provider.getBlock(requested));
+  const block = await withChainRpcRetry(chain, (nextProvider) => nextProvider.getBlock(requested));
   if (typeof requested === "string" && requested.toLowerCase() === "pending") {
     return { blockTag: requested, requestedBlockTag: requested, blockNumber: block?.number ?? null };
   }
@@ -990,10 +907,7 @@ export function registerEvmTools(server: McpServer) {
         const chain = input.chain.toLowerCase();
         const provider = getProvider(chain);
         const readBlock = await prepareReadBlock(chain, provider, input);
-        const multicallAddress = MULTICALL3_BY_CHAIN[chain];
-        if (!multicallAddress) {
-          throw new ToolError(`No Multicall3 configured for chain: ${chain}`);
-        }
+        const multicallAddress = MULTICALL3_ADDRESS;
 
         const calls = input.calls.map((c) => {
           const target = requireAddress(c.target, "target");
@@ -1030,45 +944,19 @@ export function registerEvmTools(server: McpServer) {
           (r: { success: boolean; returnData: string }, i: number) => {
             const spec = calls[i];
             const iface = new Interface(spec.abi);
-            if (!r.success) {
-              return {
-                index: i,
-                label: spec.label,
-                target: spec.target,
-                function: spec.function,
-                success: false,
-                result: null,
-                error: "call failed",
-              };
-            }
-            try {
+            const settled = settleMulticallReturn(r.success, r.returnData, () => {
               const decoded = iface.decodeFunctionResult(spec.function, r.returnData);
-              const result =
-                decoded.length === 1
-                  ? normalizeValue(decoded[0])
-                  : Array.from(decoded).map(normalizeValue);
-              return {
-                index: i,
-                label: spec.label,
-                target: spec.target,
-                function: spec.function,
-                success: true,
-                result,
-                error: null,
-              };
-            } catch (err: unknown) {
-              const message = err instanceof Error ? err.message : String(err);
-              return {
-                index: i,
-                label: spec.label,
-                target: spec.target,
-                function: spec.function,
-                success: true,
-                result: null,
-                error: `decode failed: ${message}`,
-                rawReturnData: r.returnData,
-              };
-            }
+              return decoded.length === 1
+                ? normalizeValue(decoded[0])
+                : Array.from(decoded).map(normalizeValue);
+            });
+            return {
+              index: i,
+              label: spec.label,
+              target: spec.target,
+              function: spec.function,
+              ...settled,
+            };
           },
         );
 
@@ -1262,7 +1150,8 @@ export function registerEvmTools(server: McpServer) {
   server.registerTool(
     "evm_logs",
     {
-      description: "Read logs with address/topics filters on an EVM chain.",
+      description:
+        "Read logs with address/topics filters on an EVM chain. Requires fromBlock and toBlock within 2000 blocks, or a single blockTag/blockNumber.",
       inputSchema: {
         chain: z.string().describe(CHAIN_PARAM_DESCRIPTION),
         ...blockInputSchema,
@@ -1279,6 +1168,7 @@ export function registerEvmTools(server: McpServer) {
     async (args) => {
       try {
         const input = LogsInput.parse(args);
+        assertBoundedLogQuery(input);
         const chain = input.chain.toLowerCase();
         const provider = getProvider(chain);
         const readBlock = await prepareReadBlock(chain, provider, input);
@@ -1563,6 +1453,30 @@ export function registerEvmTools(server: McpServer) {
         ]);
 
         const decimalsNum = decimals === null ? null : Number(decimals);
+        let assetDecimals: number | null = null;
+        if (typeof asset === "string" && isAddress(asset)) {
+          const rawDecimals = await bestEffortRead(() =>
+            readContractFunction(
+              chain,
+              provider,
+              getAddress(asset),
+              ERC20_METADATA_ABI,
+              "decimals",
+              [],
+              readBlock.blockTag,
+            ),
+          );
+          if (rawDecimals !== null && rawDecimals !== undefined) {
+            const parsed = Number(rawDecimals);
+            assetDecimals = Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+          }
+        }
+        const amounts = formatVaultAmounts({
+          totalAssets: totalAssets === null || totalAssets === undefined ? null : BigInt(totalAssets.toString()),
+          assetDecimals,
+          totalSupply: totalSupply === null || totalSupply === undefined ? null : BigInt(totalSupply.toString()),
+          shareDecimals: decimalsNum,
+        });
         return jsonResult({
           ok: true,
           chain,
@@ -1574,12 +1488,11 @@ export function registerEvmTools(server: McpServer) {
           symbol: symbolOut,
           asset,
           decimals: decimalsNum,
+          assetDecimals,
           totalAssetsRaw: totalAssets?.toString?.() ?? null,
-          totalAssetsFormatted:
-            totalAssets !== null ? safeFormatUnits(totalAssets as string | bigint, decimalsNum) : null,
+          totalAssetsFormatted: amounts.totalAssetsFormatted,
           totalSupplyRaw: totalSupply?.toString?.() ?? null,
-          totalSupplyFormatted:
-            totalSupply !== null ? safeFormatUnits(totalSupply as string | bigint, decimalsNum) : null,
+          totalSupplyFormatted: amounts.totalSupplyFormatted,
           sampleAssets,
           sampleShares,
           convertToAssetsRaw: convertToAssets?.toString?.() ?? null,
@@ -1868,19 +1781,15 @@ export function registerEvmTools(server: McpServer) {
         if (typeof result !== "string" || !result.startsWith("0x")) {
           throw new ToolError("Etherscan eth_getCode did not return bytecode");
         }
-        const code = result.toLowerCase();
-        const empty = code === "0x" || /^0x0+$/.test(code);
-        const eip7702Address = parseEip7702Delegation(code);
-        const isEip7702 = eip7702Address !== null;
-        const isWallet = empty || isEip7702;
+        const classified = classifyEip7702Code(result);
         return jsonResult({
           ok: true,
           chain,
           address,
           blockNumber: input.blockNumber ?? null,
-          isWallet,
-          isEip7702,
-          eip7702Address,
+          isWallet: classified.isWallet,
+          isEip7702: classified.isEip7702,
+          eip7702Address: classified.eip7702Address,
         });
       } catch (err) {
         return toolErrorResult(err);

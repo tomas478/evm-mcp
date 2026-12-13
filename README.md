@@ -28,28 +28,14 @@ npm install
 
 ## Environment
 
-Set one or more RPC URLs:
+Public RPCs come from `data/rpcs.json`. Override one chain with `RPC_<chainId>`:
 
 ```bash
-export BSC_RPC_URL=https://bsc-dataseed.binance.org
-export ETHEREUM_RPC_URL=https://ethereum-rpc.publicnode.com
-export BASE_RPC_URL=https://mainnet.base.org
-export ARBITRUM_RPC_URL=https://arb1.arbitrum.io/rpc
-export OPTIMISM_RPC_URL=https://mainnet.optimism.io
-export UNICHAIN_RPC_URL=https://mainnet.unichain.org
-export GNOSIS_RPC_URL=https://rpc.gnosischain.com
-export INK_RPC_URL=https://rpc-gel.inkonchain.com
-export POLYGON_RPC_URL=https://polygon-rpc.com
-export BERA_RPC_URL=https://rpc.berachain.com
-export SEI_RPC_URL=https://evm-rpc.sei-apis.com
-export AVALANCHE_RPC_URL=https://avax-mainnet.g.alchemy.com/v2/<key>
-export ROBINHOOD_RPC_URL=https://robinhood-mainnet.g.alchemy.com/v2/<key>
-export HYPEREVM_RPC_URL=https://hyperliquid-mainnet.g.alchemy.com/v2/<key>
-export MONAD_RPC_URL=https://monad-mainnet.g.alchemy.com/v2/<key>
-export ARC_RPC_URL=https://arc-mainnet.g.alchemy.com/v2/<key>
+export RPC_1=https://ethereum-rpc.publicnode.com
+export RPC_56=https://bsc-dataseed.binance.org
 ```
 
-Supported chain slugs: `bsc`, `ethereum`, `base`, `arbitrum`, `optimism`, `unichain` (`uni`), `gnosis`, `ink`, `polygon`, `bera` (`berachain`), `sei`, `avalanche`, `robinhood`, `hyperevm` (`hyperliquid`, `hyper`), `monad`, `arc`.
+Supported chains: every live mainnet in `data/rpcs.json` (Chainlist mainnets that are not testnets, are not marked incubating, and publish a free https RPC). Pass a chain id, chain slug, short name, or chain name. Built-in aliases, which the snapshot does not already resolve: `bsc` (56), `uni` (130), `bera` (80094), `hyper` (999). `gnosis` and `hyperevm` resolve from the snapshot names.
 
 For Etherscan-backed tools (`evm_address_txs`, `evm_address_internal_txs`, `evm_token_holders`, `evm_event_logs`, `evm_eip7702`):
 
@@ -58,6 +44,10 @@ export ETHERSCAN_API_KEY=your_etherscan_api_key
 ```
 
 `evm_token_holders` requires an Etherscan Standard (or higher) plan.
+
+`evm_logs` needs `fromBlock` and `toBlock` at most 2000 blocks apart, or a single `blockTag` / `blockNumber`.
+
+Set `EVM_MCP_TOKEN` to require `Authorization: Bearer <token>` on `POST /mcp`. Leave it unset for local use. Public RPC failover stops after `EVM_RPC_FAILOVER_BUDGET_MS` (default 20000).
 
 ## Run (stdio)
 
@@ -71,7 +61,7 @@ npm run dev
 npm run mcp:http
 ```
 
-Listens on `http://127.0.0.1:3003/mcp`. Public URL (with nginx): `https://api.cowboy.center/evm`.
+Listens on `http://127.0.0.1:3003/mcp`. To expose it, point your own DNS name at this host and add that name to `ALLOWED_HOSTS`.
 
 ## MCP config example
 
@@ -80,10 +70,10 @@ Listens on `http://127.0.0.1:3003/mcp`. Public URL (with nginx): `https://api.co
   "mcpServers": {
     "evm-read": {
       "command": "node",
-      "args": ["--env-file", "/root/evm/.env", "--import", "tsx", "/root/evm/evm-read-mcp.ts"]
+      "args": ["--env-file", "/root/work/evm/.env", "--import", "tsx", "/root/work/evm/evm-read-mcp.ts"]
     },
     "evm-read-remote": {
-      "url": "https://api.cowboy.center/evm"
+      "url": "https://your-hostname.example/mcp"
     }
   }
 }

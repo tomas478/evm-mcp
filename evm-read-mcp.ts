@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Stdio MCP server for read-only EVM audit checks.
- * For remote HTTP access use evm-mcp-http.ts → https://api.cowboy.center/evm
+ * For remote HTTP access use evm-mcp-http.ts on your own hostname.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";

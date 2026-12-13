@@ -14,6 +14,7 @@
   "scripts": {
     "dev": "node --env-file=.env --import tsx evm-read-mcp.ts",
     "mcp:http": "node --env-file=.env --import tsx evm-mcp-http.ts",
-    "start:mcp:http": "HOST=0.0.0.0 PORT=3003 node --env-file=.env --import tsx evm-mcp-http.ts"
+    "start:mcp:http": "HOST=0.0.0.0 PORT=3003 node --env-file=.env --import tsx evm-mcp-http.ts",
+    "test": "node --import tsx --test tests/*.test.ts"
   }
 }

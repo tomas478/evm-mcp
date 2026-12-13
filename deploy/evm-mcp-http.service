@@ -4,13 +4,13 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/root/evm
-EnvironmentFile=-/root/evm/.env
+WorkingDirectory=/root/work/evm
+EnvironmentFile=-/root/work/evm/.env
 Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=3003
-Environment=ALLOWED_HOSTS=api.cowboy.center,127.0.0.1,localhost
-ExecStart=/usr/bin/node --import tsx /root/evm/evm-mcp-http.ts
+Environment=ALLOWED_HOSTS=127.0.0.1,localhost
+ExecStart=/usr/bin/node --import tsx /root/work/evm/evm-mcp-http.ts
 Restart=on-failure
 RestartSec=3
 
